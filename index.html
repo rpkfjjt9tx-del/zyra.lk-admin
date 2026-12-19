@@ -609,7 +609,23 @@ function printInvoice(o,track={}){
  .note{margin-top:28px;padding:16px;background:#faf6f1;text-align:center;color:#756963;font-size:11px}.note strong{display:block;font:normal 18px Georgia,serif;color:#842d40;margin-bottom:4px}
  .foot{margin-top:20px;padding-top:12px;border-top:1px solid #eee7e1;text-align:center;color:#a08e83;font-size:9px;letter-spacing:1px}
  @media print{body{background:#fff}.sheet{width:auto;max-width:none;margin:0;padding:20px 24px;box-shadow:none}.panel{break-inside:avoid}thead{display:table-header-group}tr{break-inside:avoid}}
- </style></head><body><main class="sheet">
+ </style><style id="zyra-glass-theme">
+
+/* ZYRA GLASS THEME — admin visual layer only; existing markup and application logic preserved. */
+:root{--wine:#842d40;--cream:#faf7f2;--dark:#292522;--muted:#82766f;--line:rgba(132,45,64,.14);--glass:rgba(255,255,255,.68);--glass-shadow:0 16px 45px rgba(65,39,35,.065)}
+html{scroll-behavior:smooth}body{background:radial-gradient(ellipse at 5% 0%,rgba(224,198,187,.32),transparent 32%),radial-gradient(ellipse at 95% 20%,rgba(132,45,64,.06),transparent 30%),linear-gradient(145deg,#fbf8f4,#f5eee8 54%,#fcfaf7);background-attachment:fixed;color:var(--dark)}
+.wrap{max-width:1380px;padding:28px clamp(14px,3vw,38px)}.brand{letter-spacing:3px}.topline,.panel,.subpanel,.stat,.stat-card,.order-card,.sheet,.ribbon{background:var(--glass)!important;border:1px solid rgba(255,255,255,.9)!important;box-shadow:var(--glass-shadow),inset 0 1px rgba(255,255,255,.8);backdrop-filter:blur(18px) saturate(135%);-webkit-backdrop-filter:blur(18px) saturate(135%);border-radius:10px!important}
+.panel{padding:clamp(16px,2vw,24px)}.subpanel{padding:15px}.stat,.stat-card{background:linear-gradient(135deg,rgba(255,255,255,.78),rgba(248,239,233,.7))!important}.stats,.stats-grid{gap:14px}.stat strong,.stat-card strong{color:var(--wine)}
+.btn{background:linear-gradient(135deg,#842d40,#6f2335)!important;border:1px solid rgba(255,255,255,.2)!important;border-radius:5px!important;box-shadow:0 6px 16px rgba(132,45,64,.12);transition:transform .2s ease,box-shadow .2s ease}.btn:hover{transform:translateY(-1px);box-shadow:0 9px 22px rgba(132,45,64,.18)}.btn.secondary{background:linear-gradient(135deg,#39312f,#292522)!important}.btn.light{background:rgba(255,255,255,.78)!important;color:var(--dark)!important;border:1px solid rgba(132,45,64,.15)!important;box-shadow:none}.btn.success{background:linear-gradient(135deg,#287451,#1f6042)!important}.btn.danger{background:linear-gradient(135deg,#bd3b35,#a32722)!important}
+input,select,textarea{background:rgba(255,255,255,.76)!important;border:1px solid rgba(132,45,64,.16)!important;border-radius:5px!important;outline:none;transition:border-color .2s ease,box-shadow .2s ease}input:focus,select:focus,textarea:focus{border-color:rgba(132,45,64,.48)!important;box-shadow:0 0 0 3px rgba(132,45,64,.07)}
+.tablewrap{border:1px solid rgba(132,45,64,.1);border-radius:8px;background:rgba(255,255,255,.46)}table{border-collapse:separate;border-spacing:0}th{background:rgba(132,45,64,.065);color:#5b3038;letter-spacing:.04em;text-transform:uppercase;font-size:11px}td,th{border-bottom:1px solid rgba(132,45,64,.09)}tr:hover td{background:rgba(255,255,255,.4)}
+.pill,.tag{border-radius:999px}.section-title{color:#3a2928}.message,.note{border-radius:6px}
+@media(max-width:760px){.wrap{padding:15px 12px}.stats,.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.panel{padding:14px;margin:12px 0}.row{gap:9px}.tablewrap{max-width:100%}}
+@media(max-width:420px){.stats,.stats-grid{grid-template-columns:1fr!important}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important;animation:none!important}}
+
+</style>
+</head><body><main class="sheet">
  <header class="top"><div><div class="brand">ZYRA.LK</div><div class="tag">Thoughtfully made. Just for you.</div></div><div class="invoice-title"><h1>Order Invoice</h1><p>Thank you for choosing Zyra</p></div></header>
  <div class="ribbon"><div><span>Invoice number</span><strong>${orderNo}</strong></div><div><span>Order date</span><strong>${o.created_at?escapeHtml(new Date(o.created_at).toLocaleDateString()):"—"}</strong></div><div><span>Order status</span><strong>${escapeHtml(o.order_status||"Pending")}</strong></div></div><div class="ribbon" style="margin-top:-10px"><div><span>Courier tracking ID</span><strong>${invoiceTrackingId}</strong></div></div>
  <div class="grid"><section class="panel"><h3 class="eyebrow">Billed to</h3><p><strong>${escapeHtml(o.customer_name||"Customer")}</strong></p><p>${escapeHtml(o.phone||"")}</p><p>${escapeHtml(o.email||"")}</p></section><section class="panel"><h3 class="eyebrow">Delivery address</h3><p>${escapeHtml(o.delivery_address||"")}</p><p>${escapeHtml(o.city||"")}${o.district?", "+escapeHtml(o.district):""}</p><p>${escapeHtml(o.postal_code||"")}</p></section></div>
