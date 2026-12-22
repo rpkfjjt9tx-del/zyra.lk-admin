@@ -504,6 +504,7 @@ async function loadOrders(options={}){
   const orders=[];let offset=0,batch=[];
   do{const result=await sb.from("store_orders").select("*,store_order_items(*)").order("created_at",{ascending:false}).range(offset,offset+499);if(result.error)throw result.error;batch=result.data||[];orders.push(...batch);offset+=500;}while(batch.length===500);
   orderCache=orders;
+  await zyraLoadImages();
   const {data:costRows,error:costError}=await sb.from("zyra_product_costs").select("product_id,cost_price");
   productCostMap=new Map((costRows||[]).map(x=>[x.product_id,Number(x.cost_price)]));
   if(costError){console.warn("Product costs unavailable:",costError.message);el("reportMessage").textContent="Orders loaded, but product cost history is unavailable: "+costError.message;}
@@ -647,9 +648,12 @@ async function saveCourierDetails(storeOrderId,details,button){
 // Payment slip viewing uses the shared openStorageFile() helper above.
 
 async function verifyPayment(orderId,decision,button){let reason=null;if(decision==="REJECT"){reason=prompt("Please enter the reason for rejecting this payment:");if(reason===null)return;reason=reason.trim();if(!reason){alert("A rejection reason is required.");return;}}button.disabled=true;const old=button.textContent;button.textContent="PROCESSING...";try{const {error}=await sb.rpc("verify_zyra_payment",{p_order_id:orderId,p_decision:decision,p_rejection_reason:reason});if(error)throw error;alert(decision==="ACCEPT"?"Payment accepted successfully.":"Payment rejected.");await loadOrders();}catch(e){alert("Payment verification failed: "+e.message+"\nConfirm verify_zyra_payment exists and your admin account is authorised.");}finally{button.disabled=false;button.textContent=old;}}
+window.zyraImg=window.zyraImg||{};
+async function zyraLoadImages(){try{const r=await sb.from("store_products").select("id,name,image_url").range(0,1999);window.zyraNames=window.zyraNames||{};(r.data||[]).forEach(p=>{zyraNames[String(p.name||"").trim()]=p.id;const v=p.image_url;if(v)zyraImg[p.id]=/^(https?:|data:)/i.test(v)?v:sb.storage.from("Product -image").getPublicUrl(v).data.publicUrl;});}catch(e){console.warn("Product photos unavailable",e);}}
+function zyraSquare(url){return new Promise(res=>{if(!url)return res(null);const i=new Image();i.crossOrigin="anonymous";const t=setTimeout(()=>res(null),8000);i.onload=()=>{clearTimeout(t);try{const c=document.createElement("canvas");c.width=c.height=240;const m=Math.min(i.width,i.height);const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,240,240);g.drawImage(i,(i.width-m)/2,(i.height-m)/2,m,m,0,0,240,240);res(c.toDataURL("image/jpeg",.85));}catch(e){res(null);}};i.onerror=()=>{clearTimeout(t);res(null);};i.src=url;});}
 function printInvoice(o,track={}){
  const items=o.store_order_items||[];
- const rows=items.map(i=>`<tr><td><strong>${escapeHtml(i.product_name)}</strong></td><td class="center">${Number(i.quantity)||0}</td><td class="money">${money(i.unit_price)}</td><td class="money"><strong>${money(Number(i.quantity)*Number(i.unit_price))}</strong></td></tr>`).join("");
+ const rows=items.map(i=>`<tr><td>${zyraImg[i.product_id]?`<img src="${escapeHtml(zyraImg[i.product_id])}" alt="" style="width:60px;height:60px;object-fit:cover;border-radius:10px">`:""}</td><td><strong>${escapeHtml(i.product_name)}</strong></td><td class="center">${Number(i.quantity)||0}</td><td class="money">${money(i.unit_price)}</td><td class="money"><strong>${money(Number(i.quantity)*Number(i.unit_price))}</strong></td></tr>`).join("");
  const w=window.open("","_blank");if(!w){alert("Please allow pop-ups to print invoices.");return;}
  const orderNo=escapeHtml(o.order_number||o.id||"");
  const invoiceTrackingId=escapeHtml(track.tracking_id||o.tracking_id||"Not assigned");
@@ -690,12 +694,13 @@ input,select,textarea{background:rgba(255,255,255,.76)!important;border:1px soli
  <header class="top"><div><div class="brand">ZYRA.LK</div><div class="tag">Thoughtfully made. Just for you.</div></div><div class="invoice-title"><h1>Order Invoice</h1><p>Thank you for choosing Zyra</p></div></header>
  <div class="ribbon"><div><span>Invoice number</span><strong>${orderNo}</strong></div><div><span>Order date</span><strong>${o.created_at?escapeHtml(new Date(o.created_at).toLocaleDateString()):"—"}</strong></div><div><span>Order status</span><strong>${escapeHtml(o.order_status||"Pending")}</strong></div></div><div class="ribbon" style="margin-top:-10px"><div><span>Courier tracking ID</span><strong>${invoiceTrackingId}</strong></div></div>
  <div class="grid"><section class="panel"><h3 class="eyebrow">Billed to</h3><p><strong>${escapeHtml(o.customer_name||"Customer")}</strong></p><p>${escapeHtml(o.phone||"")}</p><p>${escapeHtml(o.email||"")}</p></section><section class="panel"><h3 class="eyebrow">Delivery address</h3><p>${escapeHtml(o.delivery_address||"")}</p><p>${escapeHtml(o.city||"")}${o.district?", "+escapeHtml(o.district):""}</p><p>${escapeHtml(o.postal_code||"")}</p></section></div>
- <section class="section"><h2>Order summary</h2><table><thead><tr><th>Item description</th><th class="center">Qty</th><th class="money">Unit price</th><th class="money">Amount</th></tr></thead><tbody>${rows||'<tr><td colspan="4">No item details available</td></tr>'}</tbody></table>
+ <section class="section"><h2>Order summary</h2><table><thead><tr><th>Photo</th><th>Item description</th><th class="center">Qty</th><th class="money">Unit price</th><th class="money">Amount</th></tr></thead><tbody>${rows||'<tr><td colspan="4">No item details available</td></tr>'}</tbody></table>
  <div class="totals"><div class="total-row"><span>Subtotal</span><strong>${money(o.subtotal_amount??o.total_amount)}</strong></div><div class="total-row"><span>Discount</span><strong>− ${money(o.discount_amount)}</strong></div><div class="total-row"><span>Delivery fee</span><strong>${money(o.delivery_fee)}</strong></div><div class="grand"><span>Grand total</span><span>${money(o.total_amount)}</span></div></div></section>
  <div class="grid"><section class="panel"><h3 class="eyebrow">Payment details</h3><p><strong>Method:</strong> ${escapeHtml(o.payment_method||"—")}</p><p><strong>Payment status:</strong> ${escapeHtml(o.payment_status||"Pending")}</p></section><section class="panel"><h3 class="eyebrow">Pre-order preparation</h3><p><strong>Status:</strong> ${escapeHtml(o.preorder_status||"Pending")}</p><p><strong>Estimated ready:</strong> ${escapeHtml(o.preorder_estimated_ready_from||"Not set")} to ${escapeHtml(o.preorder_estimated_ready_to||"Not set")}</p><p><strong>Ready date:</strong> ${escapeHtml(o.actual_ready_for_dispatch_date||"Not set")}</p></section></div><div class="grid"><section class="panel"><h3 class="eyebrow">Delivery tracking</h3><p><strong>Courier:</strong> ${escapeHtml(track.courier_method||track.courier||"Not assigned")}</p><p><strong>Tracking ID:</strong> ${invoiceTrackingId}</p><p><strong>Status:</strong> ${escapeHtml(track.status||"Pending")}</p><p><strong>Estimated arrival:</strong> ${escapeHtml(track.courier_estimated_delivery_date||track.estimated_delivery||"Not set")}</p></section></div>
  <div class="note"><strong>Thank you for shopping with Zyra.lk</strong>Every order is prepared with care. We appreciate your support.</div><footer class="foot">ZYRA.LK · MADE WITH CARE</footer></main><script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close();
 }
-function downloadInvoicePDF(order,track={}){
+async function downloadInvoicePDF(order,track={}){
+ const zyraPics=await Promise.all((order.store_order_items||[]).map(i=>zyraSquare(zyraImg[i.product_id])));
  if(!window.jspdf||!window.jspdf.jsPDF){alert("The PDF library is unavailable. Check your internet connection and reload the Admin page.");return;}
  try{
   const {jsPDF}=window.jspdf,pdf=new jsPDF({unit:"mm",format:"a4"}),W=210,left=16,right=194,items=order.store_order_items||[];
@@ -725,11 +730,11 @@ function downloadInvoicePDF(order,track={}){
   text("ITEM",left+3,y+3,7,true,[255,255,255]);text("QTY",121,y+3,7,true,[255,255,255],{align:"center"});text("UNIT PRICE",155,y+3,7,true,[255,255,255],{align:"right"});text("AMOUNT",right-3,y+3,7,true,[255,255,255],{align:"right"});y+=12;
   items.forEach((it,index)=>{
    const name=String(it.product_name||"Item");
-   const lines=pdf.splitTextToSize(name,82);const h=Math.max(9,lines.length*4+3);
+   const lines=pdf.splitTextToSize(name,66);const h=Math.max(19,lines.length*4+3);
    if(y+h>270){pdf.addPage();y=18;pdf.setFillColor(...maroon);pdf.roundedRect(left,y-3,178,9,1,1,"F");text("ITEM",left+3,y+3,7,true,[255,255,255]);text("QTY",121,y+3,7,true,[255,255,255],{align:"center"});text("UNIT PRICE",155,y+3,7,true,[255,255,255],{align:"right"});text("AMOUNT",right-3,y+3,7,true,[255,255,255],{align:"right"});y+=12;}
    if(index%2===0){pdf.setFillColor(253,251,249);pdf.rect(left,y-5,178,h+1,"F");}
    pdf.setDrawColor(...lineColor);pdf.line(left,y+h-3,right,y+h-3);
-   pdf.setFont("helvetica","normal");pdf.setFontSize(8);pdf.setTextColor(...ink);pdf.text(lines,left+3,y);
+   pdf.setFont("helvetica","normal");pdf.setFontSize(8);pdf.setTextColor(...ink);if(zyraPics[index])pdf.addImage(zyraPics[index],"JPEG",left+2,y-3.5,15,15);pdf.text(lines,left+20,y);
    text(it.quantity||0,121,y,8,false,ink,{align:"center"});text(moneyText(it.unit_price),155,y,8,false,ink,{align:"right"});text(moneyText(Number(it.unit_price)*Number(it.quantity)),right-3,y,8,true,ink,{align:"right"});y+=h;
   });
   y+=7;if(y>245){pdf.addPage();y=18;}
@@ -1366,4 +1371,92 @@ function bindZyraPassportToolForms(){
  const assign=el("zyraPassportCampaignAssignForm");if(assign&&!assign.dataset.bound){assign.dataset.bound="1";assign.addEventListener("submit",async e=>{e.preventDefault();const msg=el("zyraPassportCampaignAssignMessage"),x=zyraFormObject(assign);try{const {data,error}=await sb.rpc("assign_zyra_passport_campaign",{p_passport_id:x.passport_id,p_campaign_id:x.campaign_id,p_customer_message:x.customer_message.trim()||null});if(error)throw error;if(data?.success===false)throw new Error(data.message||"Campaign assignment failed.");assign.reset();msg.textContent="Campaign successfully applied to the customer passport.";await loadZyraPassportTools();}catch(err){msg.textContent="Could not apply campaign: "+(err.message||String(err));}});}
 }
 bindZyraPassportToolForms();
-</script></body></html>
+</script><style id="zyra-lux">:root{--line:rgba(247,240,229,.16)}
+body{background:#35101c!important;letter-spacing:.005em}
+body:before{display:none!important}
+h1,h2,h3{font-family:Georgia,'Times New Roman',serif;font-weight:400!important;letter-spacing:.01em}
+input,select,textarea{border-radius:12px!important;min-height:44px;box-shadow:none!important}
+input[type=checkbox],input[type=radio]{min-height:0}
+.btn,.checkout-button,.add-button{border-radius:999px!important;letter-spacing:.08em;font-size:12px;box-shadow:none!important}
+.wrap{max-width:1120px!important}
+.panel,.order-card,.subpanel,.stat,.dashboard-page.panel{border-radius:18px!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:#451826!important;border:1px solid var(--line)!important}
+.dashboard-page.stats{background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important}
+.admin-nav{flex-wrap:nowrap!important;overflow-x:auto;border-radius:999px!important;background:#2a0c16!important;border:1px solid var(--line)!important;padding:6px!important;scrollbar-width:none;box-shadow:none!important;backdrop-filter:none!important}
+.admin-nav button{white-space:nowrap;border:0!important;border-radius:999px!important;background:transparent!important;font-weight:500!important;flex:0 0 auto}
+.admin-nav button.active{background:#f7f0e5!important;color:#4b1022!important}
+.stats{gap:12px}.stat strong{font:26px Georgia,serif}
+.zfind{display:flex;gap:10px;margin:8px 0 14px}.zfind input{flex:2}.zfind select{flex:1}
+.order-card{padding:0!important;overflow:hidden;margin:10px 0!important}
+.zhead{display:flex;width:100%;gap:12px;align-items:center;background:none;border:0;padding:14px 16px;text-align:left;color:#f7f0e5}
+.zhead img,.zthumb{width:48px;height:48px;object-fit:cover;border-radius:12px;flex:0 0 auto}
+.zhead span.zt{flex:1;min-width:0;font:16px Georgia,serif}.zhead small{display:block;font:12px Arial;opacity:.7;margin-top:3px;text-transform:capitalize}
+.zbody{display:none;padding:0 16px 16px}.order-card.open .zbody{display:block}
+details.zsec{border:1px solid var(--line);border-radius:14px;margin:10px 0;padding:0 14px}
+details.zsec>summary{cursor:pointer;padding:14px 0;font:15px Georgia,serif}
+details.zsec[open]{padding-bottom:14px}details.zsec .subpanel{border:0!important;padding:0!important;background:transparent!important}
+details.zsec .subpanel>h3:first-child{display:none}
+.zthumb{margin-right:10px;vertical-align:middle;float:left}
+@media(max-width:600px){.wrap{padding:12px!important}.stats{grid-template-columns:1fr 1fr!important}.zfind{flex-direction:column}}
+</style>
+<script>(()=>{
+const nav=document.getElementById("adminNav");
+const names={overview:"Dashboard",orders:"Orders",payments:"Payments",manual:"Add order",products:"Products",expenses:"Expenses",sales:"Profit report",banks:"Bank accounts",reviews:"Reviews",editorial:"Drops & stories",passports:"Passport",giftcards:"Gift cards",digitalrewards:"Digital rewards"};
+Object.entries(names).forEach(([k,v])=>{const b=nav&&nav.querySelector('[data-page="'+k+'"]');if(b){b.textContent=v;nav.append(b);}});
+const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;};
+function fold(node,title,open){const d=mk("details","zsec");d.open=!!open;d.append(mk("summary","",title));node.before(d);d.append(node);return d;}
+const statusOf=c=>{const s=[...c.querySelectorAll(".actions select")].pop();return s?s.value:"";};
+function tidy(card){
+ if(card.dataset.z)return;card.dataset.z=1;
+ const top=card.querySelector(":scope>.topline");if(!top)return;
+ const root=card.parentElement,i=[...root.children].indexOf(card);
+ const order=typeof orderCache!=="undefined"?orderCache.find(o=>(top.textContent||"").includes(String(o.order_number||o.id))):null;
+ const body=mk("div","zbody");body.append(...card.childNodes);
+ const head=mk("button","zhead");head.type="button";head.setAttribute("aria-expanded","false");
+ const pic=order&&(order.store_order_items||[]).map(x=>zyraImg[x.product_id]).find(Boolean);
+ if(pic){const im=mk("img");im.src=pic;im.alt="";head.append(im);}
+ const h=top.querySelector("h3"),t=mk("span","zt",h?h.textContent:top.textContent);
+ const state=statusOf(body).replaceAll("_"," ");
+ const sm=mk("small","",[state,order&&order.payment_status,order&&order.phone].filter(Boolean).join(" · "));t.append(sm);
+ head.append(t,mk("strong","",(top.querySelector("strong")||{}).textContent||""));top.remove();
+ head.onclick=()=>head.setAttribute("aria-expanded",String(card.classList.toggle("open")));
+ card.append(head,body);card.dataset.status=statusOf(body);
+ [...body.querySelectorAll(":scope>.subpanel")].forEach(p=>{
+  const x=p.textContent;
+  if(x.startsWith("Customer payment slip"))fold(p,"Payment slip");
+  else if(x.startsWith("Customer tracking"))fold(p,"Tracking update (what the customer sees)");
+  else if(x.startsWith("Pre-order preparation")){
+   const grids=p.querySelectorAll(":scope>.manual-grid");
+   if(grids.length===2){
+    const more=mk("div","manual-grid");
+    [...grids[1].children].forEach(w=>{const l=(w.querySelector("label")||{}).textContent||"";if(!/^(Courier method|Tracking number|Courier delivery status|Current tracking|Delivery charge|Actual courier cost)/.test(l))more.append(w);});
+    const title=[...p.querySelectorAll(":scope>h3")].pop();
+    const pre=mk("div");pre.append(grids[0],grids[0].nextElementSibling);
+    grids[1].after(more);fold(more,"More courier options");title.after(grids[1]);
+    const rate=grids[1].parentElement.querySelector(":scope>details");rate.after(pre);fold(pre,"Pre-order dates");
+   }
+   fold(p,"Courier");
+  }
+ });
+}
+function finder(root){
+ const bar=mk("div","zfind"),q=mk("input"),s=mk("select");q.type="search";q.placeholder="Search order number, name or phone";q.setAttribute("aria-label",q.placeholder);s.setAttribute("aria-label","Filter by status");
+ ["","pending","confirmed","processing","shipped","dispatched","in_transit","out_for_delivery","delivered","cancelled"].forEach(v=>{const o=mk("option","",v?v.replaceAll("_"," "):"All statuses");o.value=v;s.append(o);});
+ bar.append(q,s);root.before(bar);
+ const run=()=>root.querySelectorAll(":scope>.order-card").forEach(c=>{c.hidden=!(c.textContent.toLowerCase().includes(q.value.trim().toLowerCase())&&(!s.value||c.dataset.status===s.value));});
+ q.oninput=s.onchange=run;return run;
+}
+["ordersList","manualOrdersList"].forEach(id=>{const root=document.getElementById(id);if(!root)return;const run=finder(root);
+ let openIds=new Set();
+ root.addEventListener("click",()=>{openIds=new Set([...root.querySelectorAll(".order-card.open .zt")].map(e=>e.firstChild.textContent));});
+ const sweep=()=>{root.querySelectorAll(":scope>.order-card:not([data-z])").forEach(c=>{tidy(c);const t=c.querySelector(".zt");if(t&&openIds.has(t.firstChild.textContent))c.classList.add("open");});run();};new MutationObserver(sweep).observe(root,{childList:true});sweep();});
+// product form: optional blocks fold away
+const f=document.getElementById("productForm");
+if(f){f.querySelectorAll(":scope>.subpanel").forEach(p=>{const h=p.querySelector("h3");fold(p,h?h.textContent.replace(/ZYRA DIGITAL PASSPORT COLLECTION/,"Passport collection"):"More");});
+ f.addEventListener("invalid",e=>{const d=e.target.closest("details");if(d)d.open=true;},true);
+ // editing a product opens the folds so saved settings are visible
+ const orig=window.editProduct;if(typeof orig==="function")window.editProduct=function(){const r=orig.apply(this,arguments);f.querySelectorAll("details").forEach(d=>d.open=true);return r;};}
+// product table photos
+const tb=document.getElementById("productsBody");
+if(tb){const photos=async()=>{await zyraLoadImages();tb.querySelectorAll("tr:not([data-z])").forEach(tr=>{tr.dataset.z=1;const td=tr.cells[0];if(!td)return;const name=td.textContent.trim();const id=window.zyraNames&&zyraNames[name];if(id&&zyraImg[id]){const im=mk("img","zthumb");im.src=zyraImg[id];im.alt="";td.prepend(im);}});};new MutationObserver(photos).observe(tb,{childList:true});photos();}
+})();</script>
+</body></html>
